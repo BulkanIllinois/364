@@ -12,7 +12,7 @@ from torch.utils.data import Dataset
 
 LABEL_TO_ID = {"negative": 0, "positive": 1}
 ID_TO_LABEL = {value: key for key, value in LABEL_TO_ID.items()}
-SUBMISSION_ID_TO_LABEL = {0: "negative", 1: "positive"}
+SUBMISSION_ID_TO_LABEL = {0: "Negative", 1: "Positive"}
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "imdb-review-classification"
