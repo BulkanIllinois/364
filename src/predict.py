@@ -26,23 +26,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--max-len", type=int, default=256)
     parser.add_argument("--num-workers", type=int, default=0)
-    parser.add_argument("--truncation-mode", choices=["head", "head_tail", "tail"], default="head")
-    parser.add_argument("--head-tokens", type=int, default=128)
-    parser.add_argument("--probs-out", type=Path, default=None)
-    parser.add_argument("--threshold", type=float, default=0.5)
     return parser.parse_args()
 
 
 @torch.no_grad()
-def predict_probabilities(model, loader: DataLoader, device: torch.device) -> list[float]:
+def predict_labels(model, loader: DataLoader, device: torch.device) -> list[int]:
     model.eval()
-    probabilities: list[float] = []
+    predictions: list[int] = []
     for batch in tqdm(loader, desc="Predict", leave=False):
         batch = {key: value.to(device) for key, value in batch.items()}
         logits = model(**batch).logits
-        prob_pos = torch.softmax(logits, dim=-1)[:, 1].cpu().tolist()
-        probabilities.extend(prob_pos)
-    return probabilities
+        batch_predictions = logits.argmax(dim=-1).cpu().tolist()
+        predictions.extend(batch_predictions)
+    return predictions
 
 
 def main() -> None:
@@ -60,13 +56,7 @@ def main() -> None:
     model.to(device)
     print(f"Using device: {device}")
 
-    dataset = IMDBDataset(
-        test_df,
-        tokenizer=tokenizer,
-        max_length=args.max_len,
-        truncation_mode=args.truncation_mode,
-        head_tokens=args.head_tokens,
-    )
+    dataset = IMDBDataset(test_df, tokenizer=tokenizer, max_length=args.max_len)
     loader = DataLoader(
         dataset,
         batch_size=args.batch_size,
@@ -74,24 +64,15 @@ def main() -> None:
         num_workers=args.num_workers,
     )
 
-    probabilities = predict_probabilities(model, loader, device)
-
-    if args.probs_out is not None:
-        args.probs_out.parent.mkdir(parents=True, exist_ok=True)
-        probs_df = pd.DataFrame({"Id": test_df["Id"], "prob_pos": probabilities})
-        probs_df.to_csv(args.probs_out, index=False)
-        print(f"Saved probability file to: {args.probs_out}")
-        print(f"Rows: {len(probs_df)} | Header: {','.join(probs_df.columns)}")
-        return
-
-    numeric_predictions = [1 if probability > args.threshold else 0 for probability in probabilities]
+    numeric_predictions = predict_labels(model, loader, device)
     submission_labels = [SUBMISSION_ID_TO_LABEL[index] for index in numeric_predictions]
-    submission_df = pd.DataFrame({"Id": test_df["Id"], "Label": submission_labels})
+
+    submission = pd.DataFrame({"Id": test_df["Id"], "Label": submission_labels})
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    submission_df.to_csv(args.out, index=False)
+    submission.to_csv(args.out, index=False)
 
     print(f"Saved prediction file to: {args.out}")
-    print(f"Rows: {len(submission_df)} | Header: {','.join(submission_df.columns)}")
+    print(f"Rows: {len(submission)} | Header: {','.join(submission.columns)}")
 
 
 if __name__ == "__main__":
